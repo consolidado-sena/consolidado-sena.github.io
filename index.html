@@ -289,7 +289,7 @@ function editar(tipo,id) {
       [a.nombres, a.apellidos].filter(Boolean).join(" ");
 
     $("listaAprobados").value = registros
-      .filter(a => a.aprobo === "Sí")
+      .filter(a => ["Si", "Sí"].includes(a.aprobo))
       .map(convertir).join("\n");
 
     $("listaNoAprobados").value = registros
