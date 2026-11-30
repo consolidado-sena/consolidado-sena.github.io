@@ -1,0 +1,556 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consolidado SENA 2026</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+body{font-family:Arial,sans-serif;background:#f3f6f4;margin:0;color:#253329}
+header{background:#16823a;color:white;padding:20px;text-align:center}
+main{max-width:1050px;margin:25px auto;padding:15px}
+section{background:white;padding:22px;border-radius:12px;margin-bottom:18px;box-shadow:0 2px 8px #0001}
+h2{color:#16823a}
+input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 13px;border:1px solid #bbc8bd;border-radius:6px;font:inherit}
+button{background:#16823a;color:white;border:0;padding:11px 17px;border-radius:6px;cursor:pointer;margin:4px}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.secondary{background:#52645a}
+button.danger{background:#a33232}
+label{font-weight:bold;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.hidden{display:none}
+table{border-collapse:collapse;width:100%;font-size:13px}
+td,th{border:1px solid #ddd;padding:9px;text-align:left}
+th{background:#e5f3e9}
+.scroll{overflow-x:auto}
+#mensaje{padding:10px;white-space:pre-wrap}
+small{color:#56685b}
+</style>
+</head>
+<body>
+<header>
+<h1>Consolidado SENA 2026</h1>
+<p>Gestión de fichas y aprendices</p>
+</header>
+<main>
+<section id="login">
+<h2>Iniciar sesión</h2>
+<label>Correo electrónico</label>
+<input id="email" type="email" autocomplete="username">
+<label>Contraseña</label>
+<input id="password" type="password" autocomplete="current-password">
+<button onclick="entrar()">Ingresar</button>
+<button class="secondary" onclick="vistaAuth('registro')">Registrarse</button>
+<button class="secondary" onclick="vistaAuth('recuperacion')">Olvidé mi contraseña</button>
+</section>
+
+<section id="registro" class="hidden">
+<h2>Registro de instructores</h2>
+<p>Utilice su correo institucional @sena.edu.co y cree una contraseña exclusiva para esta plataforma. No utilice la contraseña de su correo institucional.</p>
+<label>Correo institucional</label><input id="regEmail" type="email" autocomplete="email">
+<label>Nueva contraseña (mínimo 8 caracteres)</label><input id="regPass" type="password" autocomplete="new-password">
+<label>Confirmar contraseña</label><input id="regConfirm" type="password" autocomplete="new-password">
+<button id="regBtn" onclick="registrar()">Crear cuenta</button><button class="secondary" onclick="vistaAuth('login')">Volver</button>
+</section>
+<section id="recuperacion" class="hidden">
+<h2>Recuperar contraseña</h2><label>Correo de la cuenta</label><input id="recEmail" type="email" autocomplete="email">
+<button id="recBtn" onclick="recuperarClave()">Enviar enlace</button><button class="secondary" onclick="vistaAuth('login')">Volver</button>
+</section>
+<section id="nuevaClave" class="hidden">
+<h2>Crear nueva contraseña</h2><label>Nueva contraseña (mínimo 8 caracteres)</label><input id="newPass" type="password" autocomplete="new-password">
+<label>Confirmar contraseña</label><input id="newConfirm" type="password" autocomplete="new-password">
+<button id="newBtn" onclick="cambiarClave()">Guardar nueva contraseña</button>
+</section>
+<section id="panel" class="hidden">
+<h2>Panel de gestión</h2>
+<p id="usuario"></p>
+<p id="rol"></p>
+<button onclick="cargar()">Actualizar registros</button>
+<button class="secondary" onclick="salir()">Cerrar sesión</button>
+</section>
+
+<section id="fichasForm" class="hidden">
+<h2>Registro de ficha</h2>
+<input type="hidden" id="fichaId">
+<label>Recuperar ficha propia</label><select id="recuperarFicha" onchange="recuperarFicha()"><option value="">Seleccione una ficha</option></select>
+<div class="grid">
+<div><label>Instructor</label><input id="instructor"></div>
+<div><label>Correo del instructor</label><input id="correo" type="email"></div>
+<div><label>Programa de formación</label><input id="programa"></div>
+<div><label>Número de ficha</label><input id="ficha"></div>
+<div><label>Regional</label><input id="regional"></div>
+<div><label>Centro de formación</label><input id="centro"></div>
+<div><label>Fecha de inicio</label><input id="inicio" type="date"></div>
+<div><label>Fecha de cierre</label><input id="cierre" type="date"></div>
+<div><label>Matriculados</label><input id="matriculados" type="number" min="0"></div>
+<div><label>Por certificar</label><input id="certificar" type="number" min="0"></div>
+<div><label>No aprobados</label><input id="noaprobados" type="number" min="0"></div>
+<div><label>Cancelados</label><input id="cancelados" type="number" min="0"></div>
+<div><label>Retirados</label><input id="retirados" type="number" min="0"></div>
+</div>
+<label>Observaciones</label>
+<textarea id="observaciones" rows="3"></textarea>
+<button onclick="guardarFicha()">Guardar ficha</button>
+<button class="secondary" onclick="limpiarFicha()">Nueva ficha</button>
+</section>
+
+
+<section id="aprendicesForm" class="hidden">
+
+<h2>Listado de aprendices por ficha</h2>
+
+<label>Seleccione la ficha</label>
+<select id="fichaListado" onchange="cargarListados()">
+<option value="">Seleccione una ficha</option>
+</select>
+
+<h3>Listado de Aprendices que aprobaron todos los Resultados de Aprendizaje (RAP)</h3>
+
+<p>Copie desde Excel las columnas Número de documento y Nombre completo.</p>
+
+<textarea id="listaAprobados" rows="8"
+placeholder="Pegue aquí los documentos y nombres de los aprendices aprobados"></textarea>
+
+<h3>Listado de Aprendices que no aprobaron todos los Resultados de Aprendizaje (RAP)</h3>
+
+<p>Copie desde Excel las columnas Número de documento y Nombre completo.</p>
+
+<textarea id="listaNoAprobados" rows="8"
+placeholder="Pegue aquí los documentos y nombres de los aprendices no aprobados"></textarea>
+
+<button id="guardarListadosBtn" onclick="guardarListados()" disabled>
+Guardar listados de aprendices
+</button>
+
+<p id="resumenListados"></p>
+
+</section>
+
+
+<section id="editorAprendiz" class="hidden">
+<h2>Editar aprendiz</h2><p id="identidadAprendiz"></p>
+<label>Estado de aprobación</label><select id="estadoAprendiz"><option value="Si">Sí</option><option value="No">No</option></select>
+<label>Observaciones del aprendiz</label><textarea id="obsAprendiz" rows="4"></textarea>
+<button id="guardarAprendizBtn" onclick="guardarAprendiz()">Guardar cambios del aprendiz</button><button class="secondary" onclick="cerrarEditor()">Cancelar</button>
+</section>
+<section id="resultados" class="hidden">
+<h2>Consolidado de fichas</h2>
+<button onclick="exportar('fichas')">Exportar fichas CSV</button>
+<div class="scroll"><table id="tablaFichas"></table></div>
+<h2>Consolidado de aprendices</h2>
+<button onclick="exportar('aprendices')">Exportar aprendices CSV</button>
+<div class="scroll"><table id="tablaAprendices"></table></div>
+</section>
+<section><div id="mensaje" role="status"></div></section>
+</main>
+<script>
+const SUPABASE_URL="https://lqoxcwlplvdodjaunlld.supabase.co";
+const SUPABASE_KEY="sb_publishable_femp-P3NLfxP4QvIMQKF7g_0Ya33_Sq";
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let usuarioActual=null,esAdmin=false;
+let fichas=[],aprendices=[], aprendizEditado=null, listadoCargado=null;
+const $=id=>document.getElementById(id);
+function mensaje(t){$("mensaje").textContent=t}
+function mostrar(id,si){$(id).classList.toggle("hidden",!si)}
+function error(e){mensaje("Error: "+(e?.message||String(e)))}
+function valor(id){return $(id).value.trim()}
+function numero(id){return valor(id)===""?null:Number(valor(id))}
+function fecha(id){return valor(id)||null}
+function rellenar(datos,campos){
+ campos.forEach(([id,col])=>$(id).value=datos[col]??"");
+}
+const SITE_URL="https://consolidado-sena.github.io/";
+let recuperando=false;
+function vistaAuth(id){
+ ["login","registro","recuperacion","nuevaClave"].forEach(x=>mostrar(x,x===id));
+ mensaje("");
+}
+function validarClave(a,b){if(a.length<8)throw Error("La contraseña debe tener al menos 8 caracteres.");if(a!==b)throw Error("Las contraseñas no coinciden.");}
+async function registrar(){
+ const btn=$("regBtn");btn.disabled=true;
+ try{
+ const email=valor("regEmail").toLowerCase(), password=$("regPass").value;
+ if(!/^[^@\s]+@sena\.edu\.co$/.test(email))throw Error("Solo se permiten correos institucionales @sena.edu.co.");
+ validarClave(password,$("regConfirm").value);
+ const {data,error:e}=await db.auth.signUp({email,password,options:{emailRedirectTo:SITE_URL}});
+ if(e)throw e;
+ $("regPass").value=$("regConfirm").value="";
+ if(data.session){await iniciar(data.user);return;}
+ $("email").value=email;vistaAuth("login");mensaje("Si el registro procede, recibirás un enlace de confirmación. Revisa también el correo no deseado. Si ya tienes cuenta, inicia sesión o recupera tu contraseña.");
+ }catch(e){error(e)}finally{btn.disabled=false;}
+}
+async function recuperarClave(){
+ const btn=$("recBtn");btn.disabled=true;
+ try{
+ const email=valor("recEmail");if(!$("recEmail").checkValidity()||!email)throw Error("Ingresa un correo válido.");
+ const {error:e}=await db.auth.resetPasswordForEmail(email,{redirectTo:SITE_URL});if(e)throw e;
+ vistaAuth("login");mensaje("Si la cuenta existe y el envío está habilitado, recibirás un enlace para cambiar tu contraseña.");
+ }catch(e){error(e)}finally{btn.disabled=false;}
+}
+async function cambiarClave(){
+ const btn=$("newBtn");btn.disabled=true;
+ try{
+ if(!recuperando)throw Error("Solicita un nuevo enlace de recuperación.");
+ const password=$("newPass").value;validarClave(password,$("newConfirm").value);
+ const {error:e}=await db.auth.updateUser({password});if(e)throw e;
+ const {error:salida}=await db.auth.signOut();if(salida)throw salida;
+ recuperando=false;$("newPass").value=$("newConfirm").value="";
+ history.replaceState(null,"",location.pathname);vistaAuth("login");mensaje("Contraseña actualizada. Inicia sesión con tu nueva contraseña.");
+ }catch(e){error(e)}finally{btn.disabled=false;}
+}
+async function entrar(){
+ try{
+ const {data,error:e}=await db.auth.signInWithPassword({
+ email:valor("email"),password:$("password").value});
+ if(e)throw e;
+ await iniciar(data.user);
+ }catch(e){error(e)}
+}
+async function iniciar(user){
+ if(recuperando)return;
+ ["registro","recuperacion","nuevaClave"].forEach(id=>mostrar(id,false));
+ usuarioActual=user;
+ const {data,error:e}=await db.from("sena_admins")
+ .select("user_id").eq("user_id",user.id);
+ if(e)throw e;
+ esAdmin=(data||[]).length>0;
+ $("usuario").textContent="Usuario: "+user.email;
+ $("rol").textContent=esAdmin?"Rol: Administradora general":"Rol: Instructor";
+ ["login","panel","fichasForm","aprendicesForm","resultados"]
+ .forEach(id=>mostrar(id,id!=="login"));
+ $("correo").value=user.email||"";
+ await cargar();
+}
+async function salir(){
+ await db.auth.signOut();
+ usuarioActual=null;esAdmin=false; fichas=[];aprendices=[];cerrarEditor();limpiarFicha();limpiarAprendiz();actualizarSelectorFichas();cargarListados();
+ ["panel","fichasForm","aprendicesForm","resultados"]
+ .forEach(id=>mostrar(id,false));
+ mostrar("login",true);mensaje("Sesión cerrada");
+}
+async function todos(tabla){
+ let salida=[],desde=0;
+ while(true){
+ const {data,error:e}=await db.from(tabla).select("*")
+ .order("created_at",{ascending:false}).range(desde,desde+999);
+ if(e)throw e;
+ salida.push(...data);
+ if(data.length<1000)break;
+ desde+=1000;
+ }
+ return salida;
+}
+async function cargar(){
+ try{
+ fichas=await todos("sena_fichas");
+ aprendices=await todos("sena_aprendices");
+  
+actualizarSelectorFichas();
+ cargarListados();
+
+ dibujar("tablaFichas",fichas,
+ ["instructor","correo","programa","ficha","regional","centro",
+ "inicio","cierre","matriculados","certificar","noaprobados",
+ "cancelados","retirados","observaciones"],"ficha");
+ dibujar("tablaAprendices",aprendices,
+ ["ficha","programa","documento","nombres","apellidos","aprobo",
+ "observaciones"],"aprendiz");
+ mensaje("Registros cargados: "+fichas.length+" fichas y "+
+ aprendices.length+" aprendices.");
+ }catch(e){error(e)}
+}
+ 
+function actualizarSelectorFichas(){
+ for(const id of ["fichaListado","recuperarFicha"]){
+ const sel=$(id), anterior=sel.value;
+ sel.replaceChildren(new Option("Seleccione una ficha", ""));
+ fichas.filter(f=>id==="fichaListado" || f.user_id===usuarioActual?.id).forEach(f=>{
+ sel.add(new Option(f.ficha+" - "+f.programa+(esAdmin?" - "+f.instructor:""),String(f.id)));
+ });
+ if([...sel.options].some(o=>o.value===anterior))sel.value=anterior;
+ }
+}
+function recuperarFicha(){const f=fichas.find(x=>String(x.id)===$("recuperarFicha").value && x.user_id===usuarioActual?.id);if(f)editar("ficha",f.id);}
+function cargarListados(){
+ limpiarAprendiz(); listadoCargado=null;
+ const f=fichas.find(x=>String(x.id)===$("fichaListado").value);
+ const propio=!!f && f.user_id===usuarioActual?.id;
+ $("guardarListadosBtn").disabled=!propio;
+ $("listaAprobados").readOnly=$("listaNoAprobados").readOnly=!propio;
+ if(!f)return;
+ const registros=aprendices.filter(a=>String(a.ficha)===String(f.ficha)&&a.user_id===f.user_id);
+ const convertir=a=>a.documento+"\t"+[a.nombres,a.apellidos].filter(Boolean).join(" ");
+ $("listaAprobados").value=registros.filter(a=>["Si","Sí"].includes(a.aprobo)).map(convertir).join("\n");
+ $("listaNoAprobados").value=registros.filter(a=>a.aprobo==="No").map(convertir).join("\n");
+ listadoCargado=String(f.id);
+ $("resumenListados").textContent=registros.length+" aprendices recuperados."+(!propio?" Solo consulta.":"");
+}
+function dibujar(id,datos,columnas,tipo){
+ const tabla=$(id);tabla.replaceChildren();
+ const head=tabla.createTHead().insertRow();
+ [...columnas,"Acción"].forEach(c=>{
+ const th=document.createElement("th");th.textContent=c;head.append(th);
+ });
+ const body=tabla.createTBody();
+ datos.forEach(d=>{
+ const tr=body.insertRow();
+ columnas.forEach(c=>{
+ const td=tr.insertCell();td.textContent=d[c]??"";
+ });
+ const td=tr.insertCell();
+ if(d.user_id===usuarioActual.id){
+ const b=document.createElement("button");
+ b.textContent="Editar";
+ b.onclick=()=>editar(tipo,d.id);
+ td.append(b);
+ }
+ });
+}
+
+function editar(tipo,id) {
+  if (tipo === "ficha") {
+    const d = fichas.find(x => x.id === id);
+    if (!d || d.user_id!==usuarioActual?.id) return;
+
+    $("fichaId").value = d.id;
+    $("recuperarFicha").value=String(d.id);
+    $("ficha").readOnly=true;
+    $("fichaListado").value=String(d.id);cargarListados();
+
+    rellenar(d, [
+      ["instructor","instructor"],
+      ["correo","correo"],
+      ["programa","programa"],
+      ["ficha","ficha"],
+      ["regional","regional"],
+      ["centro","centro"],
+      ["inicio","inicio"],
+      ["cierre","cierre"],
+      ["matriculados","matriculados"],
+      ["certificar","certificar"],
+      ["noaprobados","noaprobados"],
+      ["cancelados","cancelados"],
+      ["retirados","retirados"],
+      ["observaciones","observaciones"]
+    ]);
+
+    $("fichasForm").scrollIntoView();
+  } else {
+    const aprendiz=aprendices.find(x=>x.id===id && x.user_id===usuarioActual?.id);
+    if(!aprendiz)return;
+    aprendizEditado=aprendiz.id;
+    $("identidadAprendiz").textContent=aprendiz.documento+" - "+aprendiz.nombres+" "+(aprendiz.apellidos||"")+" - Ficha "+aprendiz.ficha;
+    $("estadoAprendiz").value=aprendiz.aprobo==="No"?"No":"Si";
+    $("obsAprendiz").value=aprendiz.observaciones||"";
+    mostrar("editorAprendiz",true);$("editorAprendiz").scrollIntoView();
+  }
+}
+function cerrarEditor(){aprendizEditado=null;$("obsAprendiz").value="";mostrar("editorAprendiz",false);}
+async function guardarAprendiz(){
+ const btn=$("guardarAprendizBtn");btn.disabled=true;
+ try{
+ if(!usuarioActual||aprendizEditado===null)throw Error("Selecciona un aprendiz propio");
+ const {data,error:e}=await db.from("sena_aprendices").update({aprobo:valor("estadoAprendiz"),observaciones:valor("obsAprendiz")}).eq("id",aprendizEditado).eq("user_id",usuarioActual.id).select("id").single();
+ if(e)throw e;cerrarEditor();await cargar();mensaje("Aprendiz actualizado correctamente");
+ }catch(e){error(e)}finally{btn.disabled=false;}
+}
+
+function limpiarFicha(){
+ $("fichaId").value="";$("recuperarFicha").value="";$("ficha").readOnly=false;
+ ["instructor","programa","ficha","regional","centro","inicio",
+ "cierre","matriculados","certificar","noaprobados","cancelados",
+ "retirados","observaciones"].forEach(id=>$(id).value="");
+ $("correo").value=usuarioActual?.email||"";
+}
+
+function limpiarAprendiz() {
+  $("listaAprobados").value = "";
+  $("listaNoAprobados").value = "";
+  $("resumenListados").textContent = "";
+}
+
+async function guardarFicha(){
+ try{
+ if(!usuarioActual)throw Error("Inicia sesión");
+ const d={
+ instructor:valor("instructor"),correo:valor("correo"),
+ programa:valor("programa"),ficha:valor("ficha"),
+ regional:valor("regional"),centro:valor("centro"),
+ inicio:fecha("inicio"),cierre:fecha("cierre"),
+ matriculados:numero("matriculados"),certificar:numero("certificar"),
+ noaprobados:numero("noaprobados"),cancelados:numero("cancelados"),
+ retirados:numero("retirados"),observaciones:valor("observaciones")
+ };
+ if(!d.instructor||!d.correo||!d.programa||!d.ficha)
+ throw Error("Completa instructor, correo, programa y ficha");
+ let q;
+ if(valor("fichaId")){
+ q=db.from("sena_fichas").update(d).eq("id",valor("fichaId")).eq("user_id",usuarioActual.id);
+ }else{
+ q=db.from("sena_fichas").insert({...d,user_id:usuarioActual.id});
+ }
+ const {error:e}=await q;if(e)throw e;
+ limpiarFicha();await cargar();mensaje("Ficha guardada en Supabase");
+ }catch(e){error(e)}
+}
+
+function leerListado(texto, estado, ficha) {
+  const registros = [];
+
+  texto.split(/\r?\n/).forEach((linea, indice) => {
+    if (!linea.trim()) return;
+
+    const columnas = linea.split("\t").map(x => x.trim());
+
+    if (columnas.length !== 2) {
+      throw Error(
+        "Fila " + (indice + 1) +
+        ": pega dos columnas: documento y nombre completo."
+      );
+    }
+
+    const documento = columnas[0].replace(/[\s.]/g, "");
+    const nombre = columnas[1];
+
+    if (!/^\d{5,15}$/.test(documento) || !nombre) {
+      throw Error(
+        "Revisa documento y nombre en la fila " + (indice + 1)
+      );
+    }
+
+    registros.push({
+      user_id: usuarioActual.id,
+      ficha: ficha.ficha,
+      programa: ficha.programa,
+      documento: documento,
+      nombres: nombre,
+      apellidos: "",
+      aprobo: estado,
+      observaciones: ""
+    });
+  });
+
+  return registros;
+}
+
+async function guardarListados() {
+  const btn = $("guardarListadosBtn");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    if (!usuarioActual) throw Error("Debes iniciar sesión.");
+
+    const fichaId = document.getElementById("fichaListado").value;
+    const ficha = fichas.find(f => String(f.id) === fichaId);
+
+    if (!ficha || ficha.user_id!==usuarioActual.id || listadoCargado!==String(ficha.id)) throw Error("Selecciona y recupera una ficha propia.");
+
+    const aprobados = leerListado(
+      document.getElementById("listaAprobados").value,
+      "Si", ficha
+    );
+
+    const noAprobados = leerListado(
+      document.getElementById("listaNoAprobados").value,
+      "No", ficha
+    );
+
+    const todos = [...aprobados, ...noAprobados];
+
+    if (!todos.length) {
+      throw Error("Pega al menos un aprendiz.");
+    }
+
+    const documentos = todos.map(a => a.documento);
+
+    if (new Set(documentos).size !== documentos.length) {
+      throw Error(
+        "Hay documentos repetidos entre los dos listados."
+      );
+    }
+
+    const omitidos = aprendices.filter(a =>
+      a.user_id === usuarioActual.id && String(a.ficha) === String(ficha.ficha) &&
+      !documentos.includes(String(a.documento)));
+    const protegidos = omitidos.filter(a => (a.observaciones || "").trim());
+    if (protegidos.length) {
+      throw Error("No se puede actualizar: el listado omite aprendices con observaciones. Incluye estos documentos: " + protegidos.map(a => a.documento).join(", "));
+    }
+    const confirmar = confirm(
+      "¿Actualizar el listado completo? Se conservarán las observaciones de los aprendices incluidos. Se eliminarán " + omitidos.length + " registros omitidos sin observaciones. Guardar " + todos.length +
+      " aprendices de la ficha " + ficha.ficha + "?"
+    );
+
+    if (!confirmar) return;
+
+   
+const {data: totalGuardados, error: fallo} = await db
+  .rpc("reemplazar_listado_ficha", {
+    p_ficha: ficha.ficha,
+    p_aprendices: todos.map(a => ({
+      documento: a.documento,
+      nombres: a.nombres,
+      aprobo: a.aprobo
+    }))
+  });
+
+
+    if (fallo) throw fallo;
+
+    document.getElementById("resumenListados").textContent =
+      "Guardados: " + aprobados.length +
+      " aprobados y " + noAprobados.length +
+      " no aprobados.";
+
+    await cargar();
+
+    mensaje("Listados guardados correctamente en Supabase");
+
+  } catch(e) {
+    error(e);
+  } finally {
+    const actual = fichas.find(f => String(f.id) === $("fichaListado").value);
+    btn.disabled = !actual || actual.user_id !== usuarioActual?.id || listadoCargado !== String(actual.id);
+  }
+}
+
+function exportar(tipo){
+ const datos=tipo==="fichas"?fichas:aprendices;
+ if(!datos.length){mensaje("No hay registros para exportar");return}
+ const cols=tipo==="fichas"?
+ ["instructor","correo","programa","ficha","regional","centro",
+ "inicio","cierre","matriculados","certificar","noaprobados",
+ "cancelados","retirados","observaciones"]:
+ ["ficha","programa","documento","nombres","apellidos",
+ "aprobo","observaciones"];
+ const celda=v=>'"'+String(v??"").replace(/^[=+\-@\t\r]/,"'").replace(/"/g,'""')+'"';
+ const csv="\uFEFF"+[cols.join(";"),...datos.map(d=>
+ cols.map(c=>celda(d[c])).join(";"))].join("\r\n");
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+ const a=document.createElement("a");a.href=url;
+ a.download="sena_2026_"+tipo+".csv";a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const authHash=new URLSearchParams(location.hash.slice(1));
+const authQuery=new URLSearchParams(location.search);
+const linkError=authHash.get("error_description")||authQuery.get("error_description");
+recuperando=authHash.get("type")==="recovery";
+db.auth.onAuthStateChange((event,session)=>{
+ if(event==="PASSWORD_RECOVERY"){
+ recuperando=true;vistaAuth("nuevaClave");
+ ["panel","fichasForm","aprendicesForm","resultados","editorAprendiz"].forEach(id=>mostrar(id,false));
+ }
+});
+(async()=>{
+ try{
+ const {data,error:e}=await db.auth.getSession();
+ if(e)throw e;
+ if(linkError){vistaAuth("login");mensaje("El enlace no es válido o ha expirado. Solicita uno nuevo.");return;}
+ if(recuperando){if(data.session)vistaAuth("nuevaClave");else{recuperando=false;vistaAuth("login");mensaje("Solicita un nuevo enlace de recuperación.");}return;}
+ if(data.session){const {data:u,error:ue}=await db.auth.getUser();if(ue)throw ue;if(u.user&&!recuperando)await iniciar(u.user);}
+ }catch(e){if(e?.name==="AuthSessionMissingError")vistaAuth("login");else error(e);}
+})();
+</script>
+</body>
+</html>
