@@ -41,8 +41,27 @@ small{color:#56685b}
 <label>Contraseña</label>
 <input id="password" type="password" autocomplete="current-password">
 <button onclick="entrar()">Ingresar</button>
+<button class="secondary" onclick="vistaAuth('registro')">Registrarse</button>
+<button class="secondary" onclick="vistaAuth('recuperacion')">Olvidé mi contraseña</button>
 </section>
 
+<section id="registro" class="hidden">
+<h2>Registro de instructores</h2>
+<p>Utilice su correo institucional @sena.edu.co y cree una contraseña exclusiva para esta plataforma. No utilice la contraseña de su correo institucional.</p>
+<label>Correo institucional</label><input id="regEmail" type="email" autocomplete="email">
+<label>Nueva contraseña (mínimo 8 caracteres)</label><input id="regPass" type="password" autocomplete="new-password">
+<label>Confirmar contraseña</label><input id="regConfirm" type="password" autocomplete="new-password">
+<button id="regBtn" onclick="registrar()">Crear cuenta</button><button class="secondary" onclick="vistaAuth('login')">Volver</button>
+</section>
+<section id="recuperacion" class="hidden">
+<h2>Recuperar contraseña</h2><label>Correo de la cuenta</label><input id="recEmail" type="email" autocomplete="email">
+<button id="recBtn" onclick="recuperarClave()">Enviar enlace</button><button class="secondary" onclick="vistaAuth('login')">Volver</button>
+</section>
+<section id="nuevaClave" class="hidden">
+<h2>Crear nueva contraseña</h2><label>Nueva contraseña (mínimo 8 caracteres)</label><input id="newPass" type="password" autocomplete="new-password">
+<label>Confirmar contraseña</label><input id="newConfirm" type="password" autocomplete="new-password">
+<button id="newBtn" onclick="cambiarClave()">Guardar nueva contraseña</button>
+</section>
 <section id="panel" class="hidden">
 <h2>Panel de gestión</h2>
 <p id="usuario"></p>
@@ -141,6 +160,45 @@ function fecha(id){return valor(id)||null}
 function rellenar(datos,campos){
  campos.forEach(([id,col])=>$(id).value=datos[col]??"");
 }
+const SITE_URL="https://consolidado-sena.github.io/";
+let recuperando=false;
+function vistaAuth(id){
+ ["login","registro","recuperacion","nuevaClave"].forEach(x=>mostrar(x,x===id));
+ mensaje("");
+}
+function validarClave(a,b){if(a.length<8)throw Error("La contraseña debe tener al menos 8 caracteres.");if(a!==b)throw Error("Las contraseñas no coinciden.");}
+async function registrar(){
+ const btn=$("regBtn");btn.disabled=true;
+ try{
+ const email=valor("regEmail").toLowerCase(), password=$("regPass").value;
+ if(!/^[^@\s]+@sena\.edu\.co$/.test(email))throw Error("Solo se permiten correos institucionales @sena.edu.co.");
+ validarClave(password,$("regConfirm").value);
+ const {data,error:e}=await db.auth.signUp({email,password,options:{emailRedirectTo:SITE_URL}});
+ if(e)throw e;
+ $("regPass").value=$("regConfirm").value="";
+ if(data.session){await iniciar(data.user);return;}
+ $("email").value=email;vistaAuth("login");mensaje("Si el registro procede, recibirás un enlace de confirmación. Revisa también el correo no deseado. Si ya tienes cuenta, inicia sesión o recupera tu contraseña.");
+ }catch(e){error(e)}finally{btn.disabled=false;}
+}
+async function recuperarClave(){
+ const btn=$("recBtn");btn.disabled=true;
+ try{
+ const email=valor("recEmail");if(!$("recEmail").checkValidity()||!email)throw Error("Ingresa un correo válido.");
+ const {error:e}=await db.auth.resetPasswordForEmail(email,{redirectTo:SITE_URL});if(e)throw e;
+ vistaAuth("login");mensaje("Si la cuenta existe y el envío está habilitado, recibirás un enlace para cambiar tu contraseña.");
+ }catch(e){error(e)}finally{btn.disabled=false;}
+}
+async function cambiarClave(){
+ const btn=$("newBtn");btn.disabled=true;
+ try{
+ if(!recuperando)throw Error("Solicita un nuevo enlace de recuperación.");
+ const password=$("newPass").value;validarClave(password,$("newConfirm").value);
+ const {error:e}=await db.auth.updateUser({password});if(e)throw e;
+ const {error:salida}=await db.auth.signOut();if(salida)throw salida;
+ recuperando=false;$("newPass").value=$("newConfirm").value="";
+ history.replaceState(null,"",location.pathname);vistaAuth("login");mensaje("Contraseña actualizada. Inicia sesión con tu nueva contraseña.");
+ }catch(e){error(e)}finally{btn.disabled=false;}
+}
 async function entrar(){
  try{
  const {data,error:e}=await db.auth.signInWithPassword({
@@ -150,6 +208,8 @@ async function entrar(){
  }catch(e){error(e)}
 }
 async function iniciar(user){
+ if(recuperando)return;
+ ["registro","recuperacion","nuevaClave"].forEach(id=>mostrar(id,false));
  usuarioActual=user;
  const {data,error:e}=await db.from("sena_admins")
  .select("user_id").eq("user_id",user.id);
@@ -472,12 +532,24 @@ function exportar(tipo){
  a.download="sena_2026_"+tipo+".csv";a.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+const authHash=new URLSearchParams(location.hash.slice(1));
+const authQuery=new URLSearchParams(location.search);
+const linkError=authHash.get("error_description")||authQuery.get("error_description");
+recuperando=authHash.get("type")==="recovery";
+db.auth.onAuthStateChange((event,session)=>{
+ if(event==="PASSWORD_RECOVERY"){
+ recuperando=true;vistaAuth("nuevaClave");
+ ["panel","fichasForm","aprendicesForm","resultados","editorAprendiz"].forEach(id=>mostrar(id,false));
+ }
+});
 (async()=>{
  try{
- const {data,error:e}=await db.auth.getUser();
+ const {data,error:e}=await db.auth.getSession();
  if(e)throw e;
- if(data.user)await iniciar(data.user);
- }catch(e){error(e)}
+ if(linkError){vistaAuth("login");mensaje("El enlace no es válido o ha expirado. Solicita uno nuevo.");return;}
+ if(recuperando){if(data.session)vistaAuth("nuevaClave");else{recuperando=false;vistaAuth("login");mensaje("Solicita un nuevo enlace de recuperación.");}return;}
+ if(data.session){const {data:u,error:ue}=await db.auth.getUser();if(ue)throw ue;if(u.user&&!recuperando)await iniciar(u.user);}
+ }catch(e){if(e?.name==="AuthSessionMissingError")vistaAuth("login");else error(e);}
 })();
 </script>
 </body>
