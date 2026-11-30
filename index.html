@@ -14,6 +14,7 @@ section{background:white;padding:22px;border-radius:12px;margin-bottom:18px;box-
 h2{color:#16823a}
 input,select,textarea{box-sizing:border-box;width:100%;padding:11px;margin:6px 0 13px;border:1px solid #bbc8bd;border-radius:6px;font:inherit}
 button{background:#16823a;color:white;border:0;padding:11px 17px;border-radius:6px;cursor:pointer;margin:4px}
+button:disabled{opacity:.5;cursor:not-allowed}
 button.secondary{background:#52645a}
 button.danger{background:#a33232}
 label{font-weight:bold;font-size:14px}
@@ -53,6 +54,7 @@ small{color:#56685b}
 <section id="fichasForm" class="hidden">
 <h2>Registro de ficha</h2>
 <input type="hidden" id="fichaId">
+<label>Recuperar ficha propia</label><select id="recuperarFicha" onchange="recuperarFicha()"><option value="">Seleccione una ficha</option></select>
 <div class="grid">
 <div><label>Instructor</label><input id="instructor"></div>
 <div><label>Correo del instructor</label><input id="correo" type="email"></div>
@@ -80,7 +82,7 @@ small{color:#56685b}
 <h2>Listado de aprendices por ficha</h2>
 
 <label>Seleccione la ficha</label>
-<select id="fichaListado">
+<select id="fichaListado" onchange="cargarListados()">
 <option value="">Seleccione una ficha</option>
 </select>
 
@@ -98,7 +100,7 @@ placeholder="Pegue aquí los documentos y nombres de los aprendices aprobados"><
 <textarea id="listaNoAprobados" rows="8"
 placeholder="Pegue aquí los documentos y nombres de los aprendices no aprobados"></textarea>
 
-<button onclick="guardarListados()">
+<button id="guardarListadosBtn" onclick="guardarListados()" disabled>
 Guardar listados de aprendices
 </button>
 
@@ -107,6 +109,12 @@ Guardar listados de aprendices
 </section>
 
 
+<section id="editorAprendiz" class="hidden">
+<h2>Editar aprendiz</h2><p id="identidadAprendiz"></p>
+<label>Estado de aprobación</label><select id="estadoAprendiz"><option value="Si">Sí</option><option value="No">No</option></select>
+<label>Observaciones del aprendiz</label><textarea id="obsAprendiz" rows="4"></textarea>
+<button id="guardarAprendizBtn" onclick="guardarAprendiz()">Guardar cambios del aprendiz</button><button class="secondary" onclick="cerrarEditor()">Cancelar</button>
+</section>
 <section id="resultados" class="hidden">
 <h2>Consolidado de fichas</h2>
 <button onclick="exportar('fichas')">Exportar fichas CSV</button>
@@ -122,7 +130,7 @@ const SUPABASE_URL="https://lqoxcwlplvdodjaunlld.supabase.co";
 const SUPABASE_KEY="sb_publishable_femp-P3NLfxP4QvIMQKF7g_0Ya33_Sq";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let usuarioActual=null,esAdmin=false;
-let fichas=[],aprendices=[];
+let fichas=[],aprendices=[], aprendizEditado=null, listadoCargado=null;
 const $=id=>document.getElementById(id);
 function mensaje(t){$("mensaje").textContent=t}
 function mostrar(id,si){$(id).classList.toggle("hidden",!si)}
@@ -156,7 +164,7 @@ async function iniciar(user){
 }
 async function salir(){
  await db.auth.signOut();
- usuarioActual=null;esAdmin=false;
+ usuarioActual=null;esAdmin=false; fichas=[];aprendices=[];cerrarEditor();limpiarFicha();limpiarAprendiz();actualizarSelectorFichas();cargarListados();
  ["panel","fichasForm","aprendicesForm","resultados"]
  .forEach(id=>mostrar(id,false));
  mostrar("login",true);mensaje("Sesión cerrada");
@@ -179,6 +187,7 @@ async function cargar(){
  aprendices=await todos("sena_aprendices");
   
 actualizarSelectorFichas();
+ cargarListados();
 
  dibujar("tablaFichas",fichas,
  ["instructor","correo","programa","ficha","regional","centro",
@@ -192,32 +201,31 @@ actualizarSelectorFichas();
  }catch(e){error(e)}
 }
  
-function actualizarSelectorFichas() {
-  const selector = document.getElementById("fichaListado");
-
-  if (!selector) return;
-
-  const seleccionAnterior = selector.value;
-
-  selector.innerHTML =
-    '<option value="">Seleccione una ficha</option>';
-
-  fichas.forEach(f => {
-    const opcion = document.createElement("option");
-
-    opcion.value = f.id;
-    opcion.textContent = f.ficha + " - " + f.programa;
-
-    selector.appendChild(opcion);
-  });
-
-  if ([...selector.options].some(
-    o => o.value === seleccionAnterior
-  )) {
-    selector.value = seleccionAnterior;
-  }
+function actualizarSelectorFichas(){
+ for(const id of ["fichaListado","recuperarFicha"]){
+ const sel=$(id), anterior=sel.value;
+ sel.replaceChildren(new Option("Seleccione una ficha", ""));
+ fichas.filter(f=>id==="fichaListado" || f.user_id===usuarioActual?.id).forEach(f=>{
+ sel.add(new Option(f.ficha+" - "+f.programa+(esAdmin?" - "+f.instructor:""),String(f.id)));
+ });
+ if([...sel.options].some(o=>o.value===anterior))sel.value=anterior;
+ }
 }
-
+function recuperarFicha(){const f=fichas.find(x=>String(x.id)===$("recuperarFicha").value && x.user_id===usuarioActual?.id);if(f)editar("ficha",f.id);}
+function cargarListados(){
+ limpiarAprendiz(); listadoCargado=null;
+ const f=fichas.find(x=>String(x.id)===$("fichaListado").value);
+ const propio=!!f && f.user_id===usuarioActual?.id;
+ $("guardarListadosBtn").disabled=!propio;
+ $("listaAprobados").readOnly=$("listaNoAprobados").readOnly=!propio;
+ if(!f)return;
+ const registros=aprendices.filter(a=>String(a.ficha)===String(f.ficha)&&a.user_id===f.user_id);
+ const convertir=a=>a.documento+"\t"+[a.nombres,a.apellidos].filter(Boolean).join(" ");
+ $("listaAprobados").value=registros.filter(a=>["Si","Sí"].includes(a.aprobo)).map(convertir).join("\n");
+ $("listaNoAprobados").value=registros.filter(a=>a.aprobo==="No").map(convertir).join("\n");
+ listadoCargado=String(f.id);
+ $("resumenListados").textContent=registros.length+" aprendices recuperados."+(!propio?" Solo consulta.":"");
+}
 function dibujar(id,datos,columnas,tipo){
  const tabla=$(id);tabla.replaceChildren();
  const head=tabla.createTHead().insertRow();
@@ -243,9 +251,12 @@ function dibujar(id,datos,columnas,tipo){
 function editar(tipo,id) {
   if (tipo === "ficha") {
     const d = fichas.find(x => x.id === id);
-    if (!d) return;
+    if (!d || d.user_id!==usuarioActual?.id) return;
 
     $("fichaId").value = d.id;
+    $("recuperarFicha").value=String(d.id);
+    $("ficha").readOnly=true;
+    $("fichaListado").value=String(d.id);cargarListados();
 
     rellenar(d, [
       ["instructor","instructor"],
@@ -266,42 +277,27 @@ function editar(tipo,id) {
 
     $("fichasForm").scrollIntoView();
   } else {
-    const aprendiz = aprendices.find(x => x.id === id);
-    if (!aprendiz) return;
-
-    const ficha = fichas.find(f =>
-      String(f.ficha) === String(aprendiz.ficha)
-    );
-
-    if (!ficha) {
-      mensaje("No se encontró la ficha del aprendiz.");
-      return;
-    }
-
-    $("fichaListado").value = String(ficha.id);
-
-    const registros = aprendices.filter(a =>
-      String(a.ficha) === String(ficha.ficha)
-    );
-
-    const convertir = a =>
-      a.documento + "\t" +
-      [a.nombres, a.apellidos].filter(Boolean).join(" ");
-
-    $("listaAprobados").value = registros
-      .filter(a => ["Si", "Sí"].includes(a.aprobo))
-      .map(convertir).join("\n");
-
-    $("listaNoAprobados").value = registros
-      .filter(a => a.aprobo === "No")
-      .map(convertir).join("\n");
-
-    $("aprendicesForm").scrollIntoView();
+    const aprendiz=aprendices.find(x=>x.id===id && x.user_id===usuarioActual?.id);
+    if(!aprendiz)return;
+    aprendizEditado=aprendiz.id;
+    $("identidadAprendiz").textContent=aprendiz.documento+" - "+aprendiz.nombres+" "+(aprendiz.apellidos||"")+" - Ficha "+aprendiz.ficha;
+    $("estadoAprendiz").value=aprendiz.aprobo==="No"?"No":"Si";
+    $("obsAprendiz").value=aprendiz.observaciones||"";
+    mostrar("editorAprendiz",true);$("editorAprendiz").scrollIntoView();
   }
+}
+function cerrarEditor(){aprendizEditado=null;$("obsAprendiz").value="";mostrar("editorAprendiz",false);}
+async function guardarAprendiz(){
+ const btn=$("guardarAprendizBtn");btn.disabled=true;
+ try{
+ if(!usuarioActual||aprendizEditado===null)throw Error("Selecciona un aprendiz propio");
+ const {data,error:e}=await db.from("sena_aprendices").update({aprobo:valor("estadoAprendiz"),observaciones:valor("obsAprendiz")}).eq("id",aprendizEditado).eq("user_id",usuarioActual.id).select("id").single();
+ if(e)throw e;cerrarEditor();await cargar();mensaje("Aprendiz actualizado correctamente");
+ }catch(e){error(e)}finally{btn.disabled=false;}
 }
 
 function limpiarFicha(){
- $("fichaId").value="";
+ $("fichaId").value="";$("recuperarFicha").value="";$("ficha").readOnly=false;
  ["instructor","programa","ficha","regional","centro","inicio",
  "cierre","matriculados","certificar","noaprobados","cancelados",
  "retirados","observaciones"].forEach(id=>$(id).value="");
@@ -330,7 +326,7 @@ async function guardarFicha(){
  throw Error("Completa instructor, correo, programa y ficha");
  let q;
  if(valor("fichaId")){
- q=db.from("sena_fichas").update(d).eq("id",valor("fichaId"));
+ q=db.from("sena_fichas").update(d).eq("id",valor("fichaId")).eq("user_id",usuarioActual.id);
  }else{
  q=db.from("sena_fichas").insert({...d,user_id:usuarioActual.id});
  }
@@ -385,7 +381,8 @@ async function guardarListados() {
     const fichaId = document.getElementById("fichaListado").value;
     const ficha = fichas.find(f => String(f.id) === fichaId);
 
-    if (!ficha) throw Error("Selecciona una ficha.");
+    if (!ficha || ficha.user_id!==usuarioActual.id || listadoCargado!==String(ficha.id)) throw Error("Selecciona y recupera una ficha propia.");
+    if(aprendices.some(a=>a.user_id===usuarioActual.id && String(a.ficha)===String(ficha.ficha) && (a.observaciones||"").trim())) throw Error("Por seguridad, usa Editar aprendiz para conservar observaciones. La actualización masiva con observaciones requiere la corrección SQL pendiente.");
 
     const aprobados = leerListado(
       document.getElementById("listaAprobados").value,
@@ -412,7 +409,7 @@ async function guardarListados() {
     }
 
     const confirmar = confirm(
-      "¿Guardar " + todos.length +
+      "¿Reemplazar el listado completo? Los documentos omitidos se eliminarán. Guardar " + todos.length +
       " aprendices de la ficha " + ficha.ficha + "?"
     );
 
