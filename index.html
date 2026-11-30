@@ -108,17 +108,17 @@ small{color:#56685b}
 
 <h3>Listado de Aprendices que aprobaron todos los Resultados de Aprendizaje (RAP)</h3>
 
-<p>Copie desde Excel las columnas Número de documento y Nombre completo.</p>
+<p>Copie desde Excel tres columnas, sin encabezados: Número de documento, Nombres y Apellidos (en ese orden).</p>
 
 <textarea id="listaAprobados" rows="8"
-placeholder="Pegue aquí los documentos y nombres de los aprendices aprobados"></textarea>
+placeholder="Pegue aquí los documentos, nombres y apellidos de los aprendices aprobados"></textarea>
 
 <h3>Listado de Aprendices que no aprobaron todos los Resultados de Aprendizaje (RAP)</h3>
 
-<p>Copie desde Excel las columnas Número de documento y Nombre completo.</p>
+<p>Copie desde Excel tres columnas, sin encabezados: Número de documento, Nombres y Apellidos (en ese orden).</p>
 
 <textarea id="listaNoAprobados" rows="8"
-placeholder="Pegue aquí los documentos y nombres de los aprendices no aprobados"></textarea>
+placeholder="Pegue aquí los documentos, nombres y apellidos de los aprendices no aprobados"></textarea>
 
 <button id="guardarListadosBtn" onclick="guardarListados()" disabled>
 Guardar listados de aprendices
@@ -299,7 +299,7 @@ function cargarListados(){
  $("listaAprobados").readOnly=$("listaNoAprobados").readOnly=!propio;
  if(!f)return;
  const registros=aprendices.filter(a=>String(a.ficha)===String(f.ficha)&&a.user_id===f.user_id);
- const convertir=a=>a.documento+"\t"+[a.nombres,a.apellidos].filter(Boolean).join(" ");
+ const convertir=a=>[a.documento,a.nombres??"",a.apellidos??""].join("\t");
  $("listaAprobados").value=registros.filter(a=>["Si","Sí"].includes(a.aprobo)).map(convertir).join("\n");
  $("listaNoAprobados").value=registros.filter(a=>a.aprobo==="No").map(convertir).join("\n");
  listadoCargado=String(f.id);
@@ -422,19 +422,20 @@ function leerListado(texto, estado, ficha) {
 
     const columnas = linea.split("\t").map(x => x.trim());
 
-    if (columnas.length !== 2) {
+    if (columnas.length !== 3) {
       throw Error(
         "Fila " + (indice + 1) +
-        ": pega dos columnas: documento y nombre completo."
+        ": pega tres columnas: documento, nombres y apellidos."
       );
     }
 
     const documento = columnas[0].replace(/[\s.]/g, "");
     const nombre = columnas[1];
+    const apellido = columnas[2];
 
-    if (!/^\d{5,15}$/.test(documento) || !nombre) {
+    if (!/^\d{5,15}$/.test(documento) || !nombre || !apellido) {
       throw Error(
-        "Revisa documento y nombre en la fila " + (indice + 1)
+        "Revisa documento, nombres y apellidos en la fila " + (indice + 1)
       );
     }
 
@@ -444,7 +445,7 @@ function leerListado(texto, estado, ficha) {
       programa: ficha.programa,
       documento: documento,
       nombres: nombre,
-      apellidos: "",
+      apellidos: apellido,
       aprobo: estado,
       observaciones: ""
     });
@@ -510,6 +511,7 @@ const {data: totalGuardados, error: fallo} = await db
     p_aprendices: todos.map(a => ({
       documento: a.documento,
       nombres: a.nombres,
+      apellidos: a.apellidos,
       aprobo: a.aprobo
     }))
   });
