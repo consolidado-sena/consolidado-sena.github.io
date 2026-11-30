@@ -58,7 +58,7 @@ small{color:#56685b}
 <button id="recBtn" onclick="recuperarClave()">Enviar enlace</button><button class="secondary" onclick="vistaAuth('login')">Volver</button>
 </section>
 <section id="nuevaClave" class="hidden">
-<h2>Crear nueva contraseña</h2><label>Nueva contraseña (mínimo 8 caracteres)</label><input id="newPass" type="password" autocomplete="new-password">
+<h2 id="tituloNuevaClave">Crear nueva contraseña</h2><p>Crea una contraseña exclusiva para esta plataforma, diferente de la de tu correo institucional.</p><label>Nueva contraseña (mínimo 8 caracteres)</label><input id="newPass" type="password" autocomplete="new-password">
 <label>Confirmar contraseña</label><input id="newConfirm" type="password" autocomplete="new-password">
 <button id="newBtn" onclick="cambiarClave()">Guardar nueva contraseña</button>
 </section>
@@ -147,6 +147,11 @@ Guardar listados de aprendices
 <script>
 const SUPABASE_URL="https://lqoxcwlplvdodjaunlld.supabase.co";
 const SUPABASE_KEY="sb_publishable_femp-P3NLfxP4QvIMQKF7g_0Ya33_Sq";
+// Capturar el tipo de enlace antes de que Supabase limpie la URL.
+const authHash=new URLSearchParams(location.hash.slice(1));
+const authQuery=new URLSearchParams(location.search);
+const tipoEnlace=authHash.get("type")||authQuery.get("type");
+const linkError=authHash.get("error_description")||authQuery.get("error_description")||authHash.get("error")||authQuery.get("error");
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let usuarioActual=null,esAdmin=false;
 let fichas=[],aprendices=[], aprendizEditado=null, listadoCargado=null;
@@ -161,7 +166,13 @@ function rellenar(datos,campos){
  campos.forEach(([id,col])=>$(id).value=datos[col]??"");
 }
 const SITE_URL="https://consolidado-sena.github.io/";
-let recuperando=false;
+let recuperando=tipoEnlace==="recovery"||tipoEnlace==="invite";
+function mostrarNuevaClave(){
+ recuperando=true;
+ $("tituloNuevaClave").textContent=tipoEnlace==="invite"?"Activar cuenta: crear contraseña":"Crear nueva contraseña";
+ vistaAuth("nuevaClave");
+ ["panel","fichasForm","aprendicesForm","resultados","editorAprendiz"].forEach(id=>mostrar(id,false));
+}
 function vistaAuth(id){
  ["login","registro","recuperacion","nuevaClave"].forEach(x=>mostrar(x,x===id));
  mensaje("");
@@ -191,10 +202,13 @@ async function recuperarClave(){
 async function cambiarClave(){
  const btn=$("newBtn");btn.disabled=true;
  try{
- if(!recuperando)throw Error("Solicita un nuevo enlace de recuperación.");
+ if(!recuperando)throw Error("Solicita un nuevo enlace de invitación o recuperación.");
  const password=$("newPass").value;validarClave(password,$("newConfirm").value);
- const {error:e}=await db.auth.updateUser({password});if(e)throw e;
- const {error:salida}=await db.auth.signOut();if(salida)throw salida;
+ const {data,error:e}=await db.auth.updateUser({password});if(e)throw e;
+ const correoActualizado=data.user?.email||"";
+ const {error:salida}=await db.auth.signOut({scope:"local"});
+ if(salida){mensaje("Contraseña guardada, pero no se pudo cerrar la sesión. Intenta nuevamente cerrar la sesión o abre una ventana privada para ingresar.");return;}
+ $("email").value=correoActualizado;$("password").value="";
  recuperando=false;$("newPass").value=$("newConfirm").value="";
  history.replaceState(null,"",location.pathname);vistaAuth("login");mensaje("Contraseña actualizada. Inicia sesión con tu nueva contraseña.");
  }catch(e){error(e)}finally{btn.disabled=false;}
@@ -532,22 +546,19 @@ function exportar(tipo){
  a.download="sena_2026_"+tipo+".csv";a.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-const authHash=new URLSearchParams(location.hash.slice(1));
-const authQuery=new URLSearchParams(location.search);
-const linkError=authHash.get("error_description")||authQuery.get("error_description");
-recuperando=authHash.get("type")==="recovery";
 db.auth.onAuthStateChange((event,session)=>{
- if(event==="PASSWORD_RECOVERY"){
- recuperando=true;vistaAuth("nuevaClave");
- ["panel","fichasForm","aprendicesForm","resultados","editorAprendiz"].forEach(id=>mostrar(id,false));
- }
+ if(event==="PASSWORD_RECOVERY" && session && !linkError){mostrarNuevaClave();}
 });
 (async()=>{
  try{
  const {data,error:e}=await db.auth.getSession();
+ if(linkError){recuperando=false;vistaAuth("login");mensaje("El enlace no es válido o ha expirado. Solicita uno nuevo.");return;}
  if(e)throw e;
- if(linkError){vistaAuth("login");mensaje("El enlace no es válido o ha expirado. Solicita uno nuevo.");return;}
- if(recuperando){if(data.session)vistaAuth("nuevaClave");else{recuperando=false;vistaAuth("login");mensaje("Solicita un nuevo enlace de recuperación.");}return;}
+ if(recuperando){
+ if(data.session){mostrarNuevaClave();}
+ else{recuperando=false;vistaAuth("login");mensaje("Solicita un nuevo enlace de invitación o recuperación.");}
+ return;
+ }
  if(data.session){const {data:u,error:ue}=await db.auth.getUser();if(ue)throw ue;if(u.user&&!recuperando)await iniciar(u.user);}
  }catch(e){if(e?.name==="AuthSessionMissingError")vistaAuth("login");else error(e);}
 })();
