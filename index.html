@@ -330,7 +330,7 @@ function dibujar(id,datos,columnas,tipo){
  const tabla=$(id);tabla.replaceChildren();
  const head=tabla.createTHead().insertRow();
  [...columnas,"Acción"].forEach(c=>{
- const th=document.createElement("th");th.textContent=c;head.append(th);
+ const th=document.createElement("th");th.textContent=c==="noaprobados"?"No aprobados":c==="certificar"?"Por certificar":c;head.append(th);
  });
  const body=tabla.createTBody();
  datos.forEach(d=>{
