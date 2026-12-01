@@ -82,7 +82,7 @@ header .logo-sena{display:block;width:88px;max-width:25vw;height:auto;margin:0 a
 <div><label>Instructor</label><input id="instructor" oninput="this.value=this.value.toUpperCase()"></div>
 <div><label>Correo del instructor</label><input id="correo" type="email"></div>
 <div><label>Programa de formación</label><input id="buscarPrograma" placeholder="Buscar programa" oninput="mostrarProgramas()"><select id="programa" aria-label="Programa de formación"></select><button type="button" class="secondary" onclick="crearPrograma()">+ Crear nuevo programa</button></div>
-<div><label>Número de ficha</label><input id="ficha"></div>
+<div><label>Número de ficha</label><input id="buscarCodigoFicha" placeholder="Buscar número de ficha" inputmode="numeric" oninput="mostrarCodigosFicha()"><select id="ficha" aria-label="Número de ficha"><option value="">Seleccione una ficha</option></select><button id="crearCodigoBtn" type="button" class="secondary" onclick="crearCodigoFicha()">+ Agregar número de ficha</button></div>
 <div><label>Fecha de inicio</label><input id="inicio" type="date"></div>
 <div><label>Fecha de cierre</label><input id="cierre" type="date"></div>
 <div><label>Matriculados</label><input id="matriculados" type="number" min="0"></div>
@@ -244,7 +244,7 @@ async function iniciar(user){
 }
 async function salir(){
  await db.auth.signOut();
- usuarioActual=null;esAdmin=false; catalogoProgramas=[]; fichas=[];aprendices=[];actualizarFiltros();limpiarFiltros("fichas");limpiarFiltros("aprendices");cerrarEditor();limpiarFicha();limpiarAprendiz();actualizarSelectorFichas();cargarListados();
+ usuarioActual=null;esAdmin=false; catalogoProgramas=[]; catalogoCodigos=[]; fichas=[];aprendices=[];actualizarFiltros();limpiarFiltros("fichas");limpiarFiltros("aprendices");cerrarEditor();limpiarFicha();limpiarAprendiz();actualizarSelectorFichas();cargarListados();
  ["panel","fichasForm","aprendicesForm","resultados"]
  .forEach(id=>mostrar(id,false));
  mostrar("login",true);mensaje("Sesión cerrada");
@@ -261,6 +261,29 @@ async function todos(tabla){
  }
  return salida;
 }
+let catalogoCodigos=[];
+function bloquearCodigoFicha(si){for(const id of ["ficha","buscarCodigoFicha","crearCodigoBtn"])$(id).disabled=si;}
+function mostrarCodigosFicha(elegido=$("ficha").value){
+ const sel=$("ficha"),q=$("buscarCodigoFicha").value.trim();
+ sel.replaceChildren(new Option("Seleccione una ficha",""));
+ [...new Set([...catalogoCodigos,...(elegido?[elegido]:[])])].sort((a,b)=>a.length-b.length||a.localeCompare(b)).filter(n=>n===elegido||n.includes(q)).forEach(n=>sel.add(new Option(n,n)));
+ sel.value=elegido;
+}
+async function cargarCodigosFicha(){
+ let salida=[],desde=0;
+ while(true){const {data,error:e}=await db.from("sena_codigos_ficha").select("codigo").order("codigo").range(desde,desde+999);if(e)throw e;salida.push(...data.map(x=>x.codigo));if(data.length<1000)break;desde+=1000;}
+ catalogoCodigos=salida;mostrarCodigosFicha();
+}
+async function crearCodigoFicha(){
+ try{if(!usuarioActual||valor("fichaId"))return;
+ const entrada=prompt("Escribe el número de ficha según SOFIA Plus:");if(entrada===null)return;
+ const codigo=entrada.trim();if(!/^[0-9]{1,15}$/.test(codigo))throw Error("Ingresa únicamente números (máximo 15 dígitos).");
+ const {error:e}=await db.from("sena_codigos_ficha").insert({codigo});if(e&&e.code!=="23505")throw e;
+ await cargarCodigosFicha();if(!catalogoCodigos.includes(codigo))throw Error("No se pudo recuperar el código.");
+ $("buscarCodigoFicha").value="";mostrarCodigosFicha(codigo);mensaje("Número de ficha seleccionado: "+codigo);
+ }catch(e){error(e)}
+}
+
 let catalogoProgramas=[];
 const clavePrograma=v=>String(v??"").trim().replace(/\s+/g," ").toUpperCase().replace(/[ÁÉÍÓÚÜ]/g,c=>({Á:"A",É:"E",Í:"I",Ó:"O",Ú:"U",Ü:"U"})[c]);
 function mostrarProgramas(elegido=$ ("programa").value){
@@ -295,6 +318,7 @@ actualizarSelectorFichas();
  actualizarFiltros();
  aplicarFiltros();
  await cargarProgramas();
+ await cargarCodigosFicha();
  mensaje("Registros cargados: "+fichas.length+" fichas y "+
  aprendices.length+" aprendices.");
  }catch(e){error(e)}
@@ -379,7 +403,7 @@ function editar(tipo,id) {
 
     $("fichaId").value = d.id;
     $("recuperarFicha").value=String(d.id);
-    $("ficha").readOnly=true;
+    bloquearCodigoFicha(true);
     $("fichaListado").value=String(d.id);cargarListados();
 
     rellenar(d, [
@@ -397,7 +421,7 @@ function editar(tipo,id) {
       ["observaciones","observaciones"]
     ]);
 
-    $("buscarPrograma").value="";mostrarProgramas(d.programa);
+    $("buscarPrograma").value="";mostrarProgramas(d.programa);$("buscarCodigoFicha").value="";mostrarCodigosFicha(String(d.ficha));
     $("fichasForm").scrollIntoView();
   } else {
     const aprendiz=aprendices.find(x=>x.id===id && x.user_id===usuarioActual?.id);
@@ -420,11 +444,11 @@ async function guardarAprendiz(){
 }
 
 function limpiarFicha(){
- $("fichaId").value="";$("recuperarFicha").value="";$("ficha").readOnly=false;
+ $("fichaId").value="";$("recuperarFicha").value="";bloquearCodigoFicha(false);
  ["instructor","programa","ficha","inicio",
  "cierre","matriculados","certificar","noaprobados","cancelados",
  "retirados","observaciones"].forEach(id=>$(id).value="");
- $("buscarPrograma").value="";mostrarProgramas("");
+ $("buscarPrograma").value="";mostrarProgramas("");$("buscarCodigoFicha").value="";mostrarCodigosFicha("");
  $("correo").value=usuarioActual?.email||"";
  $("fichaListado").value="";
  cargarListados();
