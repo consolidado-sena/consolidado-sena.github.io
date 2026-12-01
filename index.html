@@ -27,6 +27,7 @@ th{background:#e5f3e9}
 #mensaje{padding:10px;white-space:pre-wrap}
 small{color:#56685b}
 .clave-wrap{display:flex;align-items:center;gap:8px}.clave-wrap input{flex:1;min-width:0}.clave-wrap button{flex-shrink:0;margin:0 0 7px}.reglas-clave{font-size:14px;margin:0 0 15px;padding-left:22px;color:#52645a}.reglas-clave .cumple{color:#16823a;font-weight:bold}
+.filtros{background:#f3f6f4;border:1px solid #d4e4d8;border-radius:8px;padding:14px;margin:12px 0}.filtros input,.filtros select{margin-bottom:4px}.contador{font-weight:bold;color:#16823a;margin:10px 0}
 </style>
 </head>
 <body>
@@ -137,10 +138,10 @@ Guardar listados de aprendices
 </section>
 <section id="resultados" class="hidden">
 <h2>Consolidado de fichas</h2>
-<button onclick="exportar('fichas')">Exportar fichas CSV</button>
+<div class="filtros"><div class="grid"><div><label for="fiInstructor">Instructor</label><select id="fiInstructor" onchange="aplicarFiltros()"><option value="">Todos</option></select></div><div><label for="fiPrograma">Programa de formación</label><select id="fiPrograma" onchange="aplicarFiltros()"><option value="">Todos</option></select></div><div><label for="fiFicha">Número de ficha</label><input id="fiFicha" type="text" oninput="aplicarFiltros()"></div><div><label for="fiInicio">Fecha de inicio desde</label><input id="fiInicio" type="date" oninput="aplicarFiltros()"></div><div><label for="fiCierre">Fecha de cierre hasta</label><input id="fiCierre" type="date" oninput="aplicarFiltros()"></div></div><button type="button" class="secondary" onclick="limpiarFiltros('fichas')">Limpiar filtros</button></div><p class="contador" id="contadorfichas" aria-live="polite"></p><button onclick="exportar('fichas',true)">Exportar filtrados CSV</button><button class="secondary" onclick="exportar('fichas')">Exportar todos los fichas CSV</button>
 <div class="scroll"><table id="tablaFichas"></table></div>
 <h2>Consolidado de aprendices</h2>
-<button onclick="exportar('aprendices')">Exportar aprendices CSV</button>
+<div class="filtros"><div class="grid"><div><label for="faFicha">Número de ficha</label><input id="faFicha" type="text" oninput="aplicarFiltros()"></div><div><label for="faDocumento">Número de documento</label><input id="faDocumento" type="text" oninput="aplicarFiltros()"></div><div><label for="faNombre">Nombres y apellidos</label><input id="faNombre" type="text" oninput="aplicarFiltros()"></div><div><label for="faEstado">Estado de aprobación</label><select id="faEstado" onchange="aplicarFiltros()"><option value="">Todos</option><option value="Si">Aprobados</option><option value="No">No aprobados</option></select></div><div><label for="faPrograma">Programa de formación</label><select id="faPrograma" onchange="aplicarFiltros()"><option value="">Todos</option></select></div></div><button type="button" class="secondary" onclick="limpiarFiltros('aprendices')">Limpiar filtros</button></div><p class="contador" id="contadoraprendices" aria-live="polite"></p><button onclick="exportar('aprendices',true)">Exportar filtrados CSV</button><button class="secondary" onclick="exportar('aprendices')">Exportar todos los aprendices CSV</button>
 <div class="scroll"><table id="tablaAprendices"></table></div>
 </section>
 <section><div id="mensaje" role="status"></div></section>
@@ -243,7 +244,7 @@ async function iniciar(user){
 }
 async function salir(){
  await db.auth.signOut();
- usuarioActual=null;esAdmin=false; fichas=[];aprendices=[];cerrarEditor();limpiarFicha();limpiarAprendiz();actualizarSelectorFichas();cargarListados();
+ usuarioActual=null;esAdmin=false; fichas=[];aprendices=[];actualizarFiltros();limpiarFiltros("fichas");limpiarFiltros("aprendices");cerrarEditor();limpiarFicha();limpiarAprendiz();actualizarSelectorFichas();cargarListados();
  ["panel","fichasForm","aprendicesForm","resultados"]
  .forEach(id=>mostrar(id,false));
  mostrar("login",true);mensaje("Sesión cerrada");
@@ -268,13 +269,8 @@ async function cargar(){
 actualizarSelectorFichas();
  cargarListados();
 
- dibujar("tablaFichas",fichas,
- ["instructor","correo","programa","ficha","regional","centro",
- "inicio","cierre","matriculados","certificar","noaprobados",
- "cancelados","retirados","observaciones"],"ficha");
- dibujar("tablaAprendices",aprendices,
- ["ficha","programa","documento","nombres","apellidos","aprobo",
- "observaciones"],"aprendiz");
+ actualizarFiltros();
+ aplicarFiltros();
  mensaje("Registros cargados: "+fichas.length+" fichas y "+
  aprendices.length+" aprendices.");
  }catch(e){error(e)}
@@ -305,6 +301,31 @@ function cargarListados(){
  listadoCargado=String(f.id);
  $("resumenListados").textContent=registros.length+" aprendices recuperados."+(!propio?" Solo consulta.":"");
 }
+const camposFiltros={fichas:["fiInstructor","fiPrograma","fiFicha","fiInicio","fiCierre"],aprendices:["faFicha","faDocumento","faNombre","faEstado","faPrograma"]};
+const normalizarFiltro=v=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().trim();
+function actualizarFiltros(){
+ for(const [id,datos,col] of [["fiInstructor",fichas,"instructor"],["fiPrograma",fichas,"programa"],["faPrograma",aprendices,"programa"]]){
+  const sel=$(id),prev=sel.value;
+  sel.replaceChildren(new Option("Todos",""));
+  [...new Set(datos.map(d=>String(d[col]??"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"es")).forEach(v=>sel.add(new Option(v,v)));
+  if([...sel.options].some(o=>o.value===prev))sel.value=prev;
+ }
+}
+function datosFiltrados(tipo){
+ const v=id=>$(id).value.trim();
+ const contiene=(a,b)=>normalizarFiltro(a).includes(normalizarFiltro(b));
+ const igual=(a,b)=>!b||String(a??"").trim()===b;
+ if(tipo==="fichas")return fichas.filter(d=>igual(d.instructor,v("fiInstructor"))&&igual(d.programa,v("fiPrograma"))&&contiene(d.ficha,v("fiFicha"))&&(!v("fiInicio")||(d.inicio&&d.inicio>=v("fiInicio")))&&(!v("fiCierre")||(d.cierre&&d.cierre<=v("fiCierre"))));
+ return aprendices.filter(d=>contiene(d.ficha,v("faFicha"))&&contiene(d.documento,v("faDocumento"))&&contiene([d.nombres,d.apellidos].join(" "),v("faNombre"))&&igual(d.programa,v("faPrograma"))&&(!v("faEstado")||normalizarFiltro(d.aprobo)===normalizarFiltro(v("faEstado"))));
+}
+function aplicarFiltros(){
+ const f=datosFiltrados("fichas"),a=datosFiltrados("aprendices");
+ $("contadorfichas").textContent=f.length+" de "+fichas.length+" fichas";
+ $("contadoraprendices").textContent=a.length+" de "+aprendices.length+" aprendices";
+ dibujar("tablaFichas",f,["instructor","correo","programa","ficha","regional","centro","inicio","cierre","matriculados","certificar","noaprobados","cancelados","retirados","observaciones"],"ficha");
+ dibujar("tablaAprendices",a,["ficha","programa","documento","nombres","apellidos","aprobo","observaciones"],"aprendiz");
+}
+function limpiarFiltros(tipo){camposFiltros[tipo].forEach(id=>$(id).value="");aplicarFiltros();}
 function dibujar(id,datos,columnas,tipo){
  const tabla=$(id);tabla.replaceChildren();
  const head=tabla.createTHead().insertRow();
@@ -536,8 +557,8 @@ const {data: totalGuardados, error: fallo} = await db
   }
 }
 
-function exportar(tipo){
- const datos=tipo==="fichas"?fichas:aprendices;
+function exportar(tipo,filtrados=false){
+ const datos=filtrados?datosFiltrados(tipo):(tipo==="fichas"?fichas:aprendices);
  if(!datos.length){mensaje("No hay registros para exportar");return}
  const cols=tipo==="fichas"?
  ["instructor","correo","programa","ficha","regional","centro",
@@ -550,7 +571,7 @@ function exportar(tipo){
  cols.map(c=>celda(d[c])).join(";"))].join("\r\n");
  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
  const a=document.createElement("a");a.href=url;
- a.download="sena_2026_"+tipo+".csv";a.click();
+ a.download="sena_2026_"+tipo+(filtrados?"_filtrados":"")+".csv";a.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 db.auth.onAuthStateChange((event,session)=>{
