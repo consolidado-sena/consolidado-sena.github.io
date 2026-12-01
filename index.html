@@ -402,6 +402,9 @@ function limpiarFicha(){
  "cierre","matriculados","certificar","noaprobados","cancelados",
  "retirados","observaciones"].forEach(id=>$(id).value="");
  $("correo").value=usuarioActual?.email||"";
+ $("fichaListado").value="";
+ cargarListados();
+ cerrarEditor();
 }
 
 function limpiarAprendiz() {
