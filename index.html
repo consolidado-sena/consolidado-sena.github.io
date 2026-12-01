@@ -82,7 +82,7 @@ header .logo-sena{display:block;width:88px;max-width:25vw;height:auto;margin:0 a
 <div><label>Instructor</label><input id="instructor" oninput="this.value=this.value.toUpperCase()"></div>
 <div><label>Correo del instructor</label><input id="correo" type="email"></div>
 <div><label>Programa de formación</label><input id="buscarPrograma" placeholder="Buscar programa" oninput="mostrarProgramas()"><select id="programa" aria-label="Programa de formación"></select><button type="button" class="secondary" onclick="crearPrograma()">+ Crear nuevo programa</button></div>
-<div><label>Número de ficha</label><input id="buscarCodigoFicha" placeholder="Buscar número de ficha" inputmode="numeric" oninput="mostrarCodigosFicha()"><select id="ficha" aria-label="Número de ficha"><option value="">Seleccione una ficha</option></select><button id="crearCodigoBtn" type="button" class="secondary" onclick="crearCodigoFicha()">+ Agregar número de ficha</button></div>
+<div><label>Número de ficha</label><input id="buscarCodigoFicha" placeholder="Buscar número de ficha" inputmode="numeric" oninput="mostrarCodigosFicha()"><select id="ficha" onchange="precargarFicha()" aria-label="Número de ficha"><option value="">Seleccione una ficha</option></select><button id="crearCodigoBtn" type="button" class="secondary" onclick="crearCodigoFicha()">+ Agregar número de ficha</button></div>
 <div><label>Fecha de inicio</label><input id="inicio" type="date"></div>
 <div><label>Fecha de cierre</label><input id="cierre" type="date"></div>
 <div><label>Matriculados</label><input id="matriculados" type="number" min="0"></div>
@@ -262,6 +262,27 @@ async function todos(tabla){
  return salida;
 }
 let catalogoCodigos=[];
+let turnoPrecarga=0;
+async function precargarFicha(){
+ const turno=++turnoPrecarga, codigo=valor("ficha"), uid=usuarioActual?.id;
+ if(!uid||valor("fichaId"))return;
+ for(const id of ["instructor","inicio","cierre","matriculados","certificar","noaprobados","cancelados","retirados","observaciones"])$(id).value="";
+ $("buscarPrograma").value="";mostrarProgramas("");
+ $("fichaListado").value="";cargarListados();cerrarEditor();
+ if(!codigo)return;
+ const existente=fichas.find(x=>String(x.ficha)===codigo);
+ if(existente){if(existente.user_id===uid){editar("ficha",existente.id);return;} error(Error("Esta ficha ya está registrada."));return;}
+ try{
+ const {data,error:e}=await db.from("sena_precarga_fichas").select("codigo,programa,inicio,cierre,matriculados,nombres,apellidos").eq("codigo",codigo).maybeSingle();
+ if(turno!==turnoPrecarga||valor("ficha")!==codigo||usuarioActual?.id!==uid||valor("fichaId"))return;
+ if(e)throw e;
+ if(!data){mensaje("Ficha sin precarga. Completa los datos manualmente.");return;}
+ $("instructor").value=[data.nombres,data.apellidos].join(" ");
+ mostrarProgramas(data.programa);$("inicio").value=data.inicio;$("cierre").value=data.cierre;$("matriculados").value=data.matriculados;
+ mensaje("Datos precargados. Verifica la información antes de guardar.");
+ }catch(e){error(e)}
+}
+
 function bloquearCodigoFicha(si){for(const id of ["ficha","buscarCodigoFicha","crearCodigoBtn"])$(id).disabled=si;}
 function mostrarCodigosFicha(elegido=$("ficha").value){
  const sel=$("ficha"),q=$("buscarCodigoFicha").value.trim();
@@ -280,7 +301,7 @@ async function crearCodigoFicha(){
  const codigo=entrada.trim();if(!/^[0-9]{1,15}$/.test(codigo))throw Error("Ingresa únicamente números (máximo 15 dígitos).");
  const {error:e}=await db.from("sena_codigos_ficha").insert({codigo});if(e&&e.code!=="23505")throw e;
  await cargarCodigosFicha();if(!catalogoCodigos.includes(codigo))throw Error("No se pudo recuperar el código.");
- $("buscarCodigoFicha").value="";mostrarCodigosFicha(codigo);mensaje("Número de ficha seleccionado: "+codigo);
+ $("buscarCodigoFicha").value="";mostrarCodigosFicha(codigo);await precargarFicha();
  }catch(e){error(e)}
 }
 
@@ -397,6 +418,7 @@ function dibujar(id,datos,columnas,tipo){
 }
 
 function editar(tipo,id) {
+ ++turnoPrecarga;
   if (tipo === "ficha") {
     const d = fichas.find(x => x.id === id);
     if (!d || d.user_id!==usuarioActual?.id) return;
@@ -444,6 +466,7 @@ async function guardarAprendiz(){
 }
 
 function limpiarFicha(){
+ ++turnoPrecarga;
  $("fichaId").value="";$("recuperarFicha").value="";bloquearCodigoFicha(false);
  ["instructor","programa","ficha","inicio",
  "cierre","matriculados","certificar","noaprobados","cancelados",
