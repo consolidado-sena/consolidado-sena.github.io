@@ -81,7 +81,7 @@ header .logo-sena{display:block;width:88px;max-width:25vw;height:auto;margin:0 a
 <div class="grid">
 <div><label>Instructor</label><input id="instructor" oninput="this.value=this.value.toUpperCase()"></div>
 <div><label>Correo del instructor</label><input id="correo" type="email"></div>
-<div><label>Programa de formación</label><input id="programa" oninput="this.value=this.value.toUpperCase()"></div>
+<div><label>Programa de formación</label><input id="buscarPrograma" placeholder="Buscar programa" oninput="mostrarProgramas()"><select id="programa" aria-label="Programa de formación"></select><button type="button" class="secondary" onclick="crearPrograma()">+ Crear nuevo programa</button></div>
 <div><label>Número de ficha</label><input id="ficha"></div>
 <div><label>Fecha de inicio</label><input id="inicio" type="date"></div>
 <div><label>Fecha de cierre</label><input id="cierre" type="date"></div>
@@ -244,7 +244,7 @@ async function iniciar(user){
 }
 async function salir(){
  await db.auth.signOut();
- usuarioActual=null;esAdmin=false; fichas=[];aprendices=[];actualizarFiltros();limpiarFiltros("fichas");limpiarFiltros("aprendices");cerrarEditor();limpiarFicha();limpiarAprendiz();actualizarSelectorFichas();cargarListados();
+ usuarioActual=null;esAdmin=false; catalogoProgramas=[]; fichas=[];aprendices=[];actualizarFiltros();limpiarFiltros("fichas");limpiarFiltros("aprendices");cerrarEditor();limpiarFicha();limpiarAprendiz();actualizarSelectorFichas();cargarListados();
  ["panel","fichasForm","aprendicesForm","resultados"]
  .forEach(id=>mostrar(id,false));
  mostrar("login",true);mensaje("Sesión cerrada");
@@ -261,6 +261,29 @@ async function todos(tabla){
  }
  return salida;
 }
+let catalogoProgramas=[];
+const clavePrograma=v=>String(v??"").trim().replace(/\s+/g," ").toUpperCase().replace(/[ÁÉÍÓÚÜ]/g,c=>({Á:"A",É:"E",Í:"I",Ó:"O",Ú:"U",Ü:"U"})[c]);
+function mostrarProgramas(elegido=$ ("programa").value){
+ const sel=$("programa"), q=clavePrograma($("buscarPrograma").value);
+ sel.replaceChildren(new Option("Seleccione un programa",""));
+ const nombres=[...new Set([...catalogoProgramas,...(elegido?[elegido]:[])])].sort((a,b)=>a.localeCompare(b,"es"));
+ nombres.filter(n=>n===elegido||clavePrograma(n).includes(q)).forEach(n=>sel.add(new Option(n,n)));
+ sel.value=elegido;
+}
+async function cargarProgramas(){
+ const {data,error:e}=await db.from("sena_programas").select("nombre").order("nombre");if(e)throw e;
+ catalogoProgramas=data.map(x=>x.nombre);mostrarProgramas();
+}
+async function crearPrograma(){
+ try{if(!usuarioActual)throw Error("Inicia sesión");
+ const entrada=prompt("Escribe el nombre del programa tal como aparece en SOFIA Plus:");if(entrada===null)return;
+ const nombre=entrada.trim().replace(/\s+/g," ").toUpperCase();if(nombre.length<3||nombre.length>300)throw Error("Nombre inválido");
+ await cargarProgramas();let existente=catalogoProgramas.find(n=>clavePrograma(n)===clavePrograma(nombre));
+ if(!existente){const {error:e}=await db.from("sena_programas").insert({nombre});if(e&&e.code!=="23505")throw e;await cargarProgramas();existente=catalogoProgramas.find(n=>clavePrograma(n)===clavePrograma(nombre));}
+ if(!existente)throw Error("No se pudo recuperar el programa");$("buscarPrograma").value="";mostrarProgramas(existente);mensaje("Programa seleccionado: "+existente);
+ }catch(e){error(e)}
+}
+
 async function cargar(){
  try{
  fichas=await todos("sena_fichas");
@@ -271,6 +294,7 @@ actualizarSelectorFichas();
 
  actualizarFiltros();
  aplicarFiltros();
+ await cargarProgramas();
  mensaje("Registros cargados: "+fichas.length+" fichas y "+
  aprendices.length+" aprendices.");
  }catch(e){error(e)}
@@ -373,6 +397,7 @@ function editar(tipo,id) {
       ["observaciones","observaciones"]
     ]);
 
+    $("buscarPrograma").value="";mostrarProgramas(d.programa);
     $("fichasForm").scrollIntoView();
   } else {
     const aprendiz=aprendices.find(x=>x.id===id && x.user_id===usuarioActual?.id);
@@ -399,6 +424,7 @@ function limpiarFicha(){
  ["instructor","programa","ficha","inicio",
  "cierre","matriculados","certificar","noaprobados","cancelados",
  "retirados","observaciones"].forEach(id=>$(id).value="");
+ $("buscarPrograma").value="";mostrarProgramas("");
  $("correo").value=usuarioActual?.email||"";
  $("fichaListado").value="";
  cargarListados();
